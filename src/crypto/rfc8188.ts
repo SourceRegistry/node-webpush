@@ -1,8 +1,8 @@
 'use strict';
 
 import crypto from 'crypto';
-import { MIN_RS } from '../constants';
-import { xorBytes, seq96be } from '../utils/binary';
+import { MAX_RS, MIN_RS } from '../constants.js';
+import { xorBytes, seq96be } from '../utils/binary.js';
 
 /**
  * Build RFC8188 plaintext records from message bytes.
@@ -20,8 +20,8 @@ export function buildPlaintextRecords(params: {
 }): Buffer[] {
     const { message, rs, allowMultipleRecords, finalRecordPadding } = params;
 
-    if (!Number.isInteger(rs) || rs < MIN_RS) {
-        throw new Error(`Invalid rs; must be an integer >= ${MIN_RS}.`);
+    if (!Number.isInteger(rs) || rs < MIN_RS || rs > MAX_RS) {
+        throw new Error(`Invalid rs; must be an integer between ${MIN_RS} and ${MAX_RS}.`);
     }
 
     const maxPlain = rs - 16; // AES-GCM tag length is 16
@@ -29,21 +29,24 @@ export function buildPlaintextRecords(params: {
 
     const maxDataPerFullRecord = maxPlain - 1; // reserve delimiter
 
-    if (!allowMultipleRecords && message.length > maxDataPerFullRecord) {
-        throw new Error(
-            `Payload too large for a single RFC8188 record: ${message.length} bytes. ` +
-            `Max is ${maxDataPerFullRecord} bytes for rs=${rs}.`
-        );
-    }
-
     if (!Number.isInteger(finalRecordPadding) || finalRecordPadding < 0) {
         throw new Error('finalRecordPadding must be a non-negative integer');
+    }
+
+    // RFC8291 section 4: rs must be strictly greater than plaintext + delimiter + padding + tag.
+    const maxSingleRecordData = maxDataPerFullRecord - 1;
+    if (!allowMultipleRecords && message.length + finalRecordPadding > maxSingleRecordData) {
+        throw new Error(
+            `Payload too large for a single RFC8188 record: ${message.length} bytes + ${finalRecordPadding} bytes padding. ` +
+            `Max is ${maxSingleRecordData} bytes for rs=${rs}.`
+        );
     }
 
     const records: Buffer[] = [];
     let offset = 0;
 
-    while (offset < message.length) {
+    // Runs at least once: an empty message still needs a final record.
+    do {
         const remaining = message.length - offset;
         const isLast = remaining <= maxDataPerFullRecord;
 
@@ -58,13 +61,16 @@ export function buildPlaintextRecords(params: {
             const paddingLen = maxPlain - (data.length + 1);
             records.push(Buffer.concat([data, delimiter, Buffer.alloc(paddingLen, 0x00)]));
         } else {
-            // Last record can be partial and may include padding after delimiter.
+            // Last record can be partial and may include padding after delimiter, but must still fit in rs.
+            if (data.length + finalRecordPadding > maxDataPerFullRecord) {
+                throw new Error(
+                    `finalRecordPadding too large: the final record holds ${data.length} bytes of data, ` +
+                    `leaving room for ${maxDataPerFullRecord - data.length} bytes of padding for rs=${rs}.`
+                );
+            }
             records.push(Buffer.concat([data, delimiter, Buffer.alloc(finalRecordPadding, 0x00)]));
         }
-    }
-
-    // Empty message -> final record with only delimiter (0x02)
-    if (message.length === 0) records.push(Buffer.from([0x02]));
+    } while (offset < message.length);
 
     return records;
 }

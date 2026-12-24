@@ -136,7 +136,7 @@ type WebPushConfig = {
 Constructing `WebPush` validates:
 
 * VAPID subject format (`https:` or `mailto:`)
-* VAPID key sizes and base64url encoding
+* VAPID key sizes and base64url encoding, and that both keys belong to the same pair
 * GCM/FCM key if provided (must be non-empty)
 * `fetch` if provided (must be a function)
 
@@ -185,25 +185,13 @@ Sends the request using `fetch()`.
 ```ts
 const res = await webpush.notify(subscription, "hello");
 ```
-default it return the response even if not successful. 
-It can also throw an error if the push service returns a non-2xx response.
-This can be enabled by:
 
-```ts
-import {WebPushError} from "./webpush";
+By default it returns the response even if the push service rejected the message, so check `res.ok`.
+Pass `throwOnInvalidResponse: true` to throw a `WebPushError` for non-2xx responses instead; see
+[Error handling](#error-handling).
 
-try {
-  const res = await webpush.notify(subscription, "hello", {
-    throwOnInvalidResponse: true //Add this to the options
-  });
-} catch (error: WebPushError){
-    console.error(error);
-    const responseObject  = error.response; //<<-- The resulting response object can still be accessed
-}
-```
-> Throws `WebPushError` when the push service returns a non-2xx response.
-> 
-> This also contains the response but can be handled in the try-catch logic
+Redirects are not followed: a 3xx response counts as unsuccessful. A custom `fetch` must honour
+`init.redirect` for this to hold.
 
 ---
 
@@ -213,16 +201,17 @@ try {
 type GenerateRequestOptions = {
     headers?: Record<string, string>;
 
-    TTL?: number; // seconds
+    TTL?: number; // seconds, non-negative integer
     urgency?: "very-low" | "low" | "normal" | "high";
     topic?: string; // base64url <= 32 chars
 
     contentEncoding?: "aes128gcm";
 
     // RFC8188 knobs (primarily for advanced use/testing)
-    rs?: number; // default 4096, must be >= 18
+    rs?: number; // default 4096, must be 18 to 2^32 - 1
     allowMultipleRecords?: boolean; // default false (Web Push wants single record)
     finalRecordPadding?: number; // default 0
+    maxBodySize?: number; // encrypted body limit in bytes, default 4096
 
     // Override authentication behavior:
     vapidDetails?: WebPushConfig["vapid"] | null;
@@ -234,6 +223,10 @@ type GenerateRequestOptions = {
 
 * Payloads are always encrypted with `aes128gcm` (RFC 8291 + RFC 8188).
 * For Web Push interoperability, leave `allowMultipleRecords` at `false` (default).
+* Payload plus padding may be at most 3993 bytes by default, because push services are only required to accept
+  4096-byte bodies. If yours accepts more, raise `maxBodySize` (and `rs` for payloads over 4078 bytes).
+* Subscription endpoints must use `https:`; `http:` is only accepted for `localhost`, `127.0.0.1` and `[::1]`.
+* Custom `headers` cannot override headers the library sets itself, regardless of case.
 * `topic` must use URL-safe base64 characters and be <= 32 chars.
 
 ---
@@ -295,7 +288,9 @@ console.log(res.status);
 import {WebPush, WebPushError} from "node-webpush";
 
 try {
-    await webpush.notify(subscription, "hello");
+    await webpush.notify(subscription, "hello", {
+        throwOnInvalidResponse: true, // without this, notify() returns non-2xx responses
+    });
 } catch (e) {
     if (e instanceof WebPushError) {
         console.error("Push service rejected request:", e.response.status);
@@ -319,6 +314,10 @@ try {
 
 * Keep your **VAPID private key secret**.
 * Always validate subscriptions server-side before storing or using them.
+* Endpoints come from clients, so a malicious one can point at your internal network. The library requires
+  `https:` and does not follow redirects, but it cannot know which push services you trust: check the endpoint's
+  hostname against an allowlist, e.g. `fcm.googleapis.com`, `updates.push.services.mozilla.com`,
+  `web.push.apple.com` and `*.notify.windows.com`.
 * Avoid sending sensitive data in payloads; push payloads can be stored/forwarded by push services.
 
 ---

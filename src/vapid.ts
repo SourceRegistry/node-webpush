@@ -1,16 +1,15 @@
 'use strict';
 
 import crypto from 'crypto';
-import {base64url} from './utils/base64url';
-import {SupportedContentEncoding} from './constants';
+import {base64url} from './utils/base64url.js';
+import {SupportedContentEncoding} from './constants.js';
 
 const DEFAULT_EXPIRATION_SECONDS = 12 * 60 * 60;
 const MAX_EXPIRATION_SECONDS = 24 * 60 * 60;
 
 function getFutureExpirationTimestamp(numSeconds: number): number {
-    const future = new Date();
-    future.setSeconds(future.getSeconds() + numSeconds);
-    return Math.floor(future.getTime() / 1000);
+    // Epoch arithmetic: local-time setters would shift the result by an hour across DST changes.
+    return Math.floor(Date.now() / 1000) + numSeconds;
 }
 
 export const Validate = {
@@ -45,9 +44,25 @@ export const Validate = {
         if (sk.length !== 32) throw new Error('VAPID private key must decode to 32 bytes.');
     },
 
+    /** Check that both keys belong together; push services reject tokens signed with any other key. */
+    keyPair(publicKey: string, privateKey: string): void {
+        Validate.publicKey(publicKey);
+        Validate.privateKey(privateKey);
+
+        const ecdh = crypto.createECDH('prime256v1');
+        try {
+            ecdh.setPrivateKey(base64url.toBuffer(privateKey));
+        } catch {
+            throw new Error('VAPID private key is not a valid P-256 private key.');
+        }
+        if (!ecdh.getPublicKey().equals(base64url.toBuffer(publicKey))) {
+            throw new Error('VAPID public key does not match the private key.');
+        }
+    },
+
     expiration(expiration: number): void {
         if (!Number.isInteger(expiration)) throw new Error('VAPID expiration must be an integer.');
-        if (expiration < 0) throw new Error('VAPID expiration must be positive.');
+        if (expiration <= getFutureExpirationTimestamp(0)) throw new Error('VAPID expiration must be in the future.');
         const maxExp = getFutureExpirationTimestamp(MAX_EXPIRATION_SECONDS);
         if (expiration >= maxExp) throw new Error('VAPID expiration exceeds 24 hours.');
     },
@@ -143,13 +158,12 @@ export function GenerateHeaders(input: {
     subject: string | URL;
     publicKey: string;
     privateKey: string;
-    contentEncoding: SupportedContentEncoding;
+    contentEncoding: SupportedContentEncoding | `${SupportedContentEncoding}`;
     expiration?: number;
 }): Headers {
     Validate.audience(input.audience);
     Validate.subject(input.subject);
-    Validate.publicKey(input.publicKey);
-    Validate.privateKey(input.privateKey);
+    Validate.keyPair(input.publicKey, input.privateKey);
 
     const audience = (typeof input.audience === 'string' ? new URL(input.audience) : input.audience).origin;
     const subject = (typeof input.subject === 'string' ? new URL(input.subject) : input.subject).toString();
