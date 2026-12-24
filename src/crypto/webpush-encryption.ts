@@ -1,9 +1,9 @@
 'use strict';
 
 import crypto from 'crypto';
-import { base64url } from '../utils/base64url';
-import { u32be } from '../utils/binary';
-import { buildPlaintextRecords, encryptRecords } from './rfc8188';
+import { base64url } from '../utils/base64url.js';
+import { u32be } from '../utils/binary.js';
+import { buildPlaintextRecords, encryptRecords } from './rfc8188.js';
 
 function hmacSha256(key: Buffer, data: Buffer): Buffer {
     return crypto.createHmac('sha256', key).update(data).digest();
@@ -13,13 +13,17 @@ function assertSubscriptionKeys(p256dh: string, auth: string): void {
     if (!p256dh || typeof p256dh !== 'string') throw new Error('subscription.keys.p256dh must be a string');
     if (!auth || typeof auth !== 'string') throw new Error('subscription.keys.auth must be a string');
 
+    // Buffer.from() silently skips invalid characters, so check them first.
+    if (!base64url.validateLenient(p256dh)) throw new Error('subscription.keys.p256dh must be base64url');
+    if (!base64url.validateLenient(auth)) throw new Error('subscription.keys.auth must be base64url');
+
     const p256dhBytes = base64url.toBuffer(p256dh);
     if (p256dhBytes.length !== 65 || p256dhBytes[0] !== 0x04) {
         throw new Error('subscription.keys.p256dh must decode to a 65-byte uncompressed P-256 public key');
     }
 
     const authBytes = base64url.toBuffer(auth);
-    if (authBytes.length < 16) throw new Error('subscription.keys.auth must decode to at least 16 bytes');
+    if (authBytes.length !== 16) throw new Error('subscription.keys.auth must decode to exactly 16 bytes');
 }
 
 /**

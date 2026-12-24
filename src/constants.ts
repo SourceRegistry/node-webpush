@@ -22,3 +22,13 @@ export const DEFAULT_RS = 4096;
 
 /** Minimum valid `rs` for aes128gcm per RFC8188 (must be >= 18). */
 export const MIN_RS = 18;
+
+/** Maximum valid `rs`: RFC8188 encodes it as an unsigned 32-bit integer. */
+export const MAX_RS = 0xffffffff;
+
+/**
+ * Default limit for the encrypted request body, in octets. Push services must accept bodies up to
+ * this size (RFC8030 section 7.2) but may reject larger ones with 413.
+ * It leaves 3993 octets for payload plus padding (RFC8291 section 4).
+ */
+export const DEFAULT_MAX_BODY_SIZE = 4096;

@@ -5,6 +5,10 @@ export const base64url = {
         // URL-safe base64 without "=" padding
         return /^[A-Za-z0-9\-_]+$/.test(input);
     },
+    /** Any base64 alphabet, padding optional: subscriptions are often stored as standard base64. */
+    validateLenient(input: string): boolean {
+        return /^[A-Za-z0-9\-_+/]+={0,2}$/.test(input);
+    },
     toBuffer(input: string): Buffer {
         return Buffer.from(input, 'base64url');
     },

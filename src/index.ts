@@ -1,7 +1,7 @@
 'use strict';
 
-export * from './constants';
-export * from './types';
+export * from './constants.js';
+export * from './types.js';
 
-export * as VAPID from './vapid';
-export {WebPush, WebPushError} from './webpush';
+export * as VAPID from './vapid.js';
+export {WebPush, WebPushError} from './webpush.js';

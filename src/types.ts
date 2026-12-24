@@ -7,7 +7,7 @@ export type PushSubscription = {
     keys?: {
         /** Base64url-encoded 65-byte uncompressed P-256 public key */
         p256dh: string;
-        /** Base64url-encoded auth secret (>= 16 bytes recommended) */
+        /** Base64url-encoded 16-byte auth secret */
         auth: string;
     };
 };
@@ -28,16 +28,23 @@ export type FetchLikeResponse = {
 };
 
 /**
+ * A `Uint8Array` backed by a plain `ArrayBuffer`, which is what fetch's `BodyInit` accepts. Spelled via
+ * `Uint8Array.from` because `Uint8Array<ArrayBuffer>` is a syntax error for consumers on TypeScript < 5.7.
+ */
+export type BinaryBody = ReturnType<typeof Uint8Array.from>;
+
+/**
  * Request init shape `generateRequest()` actually builds - deliberately not the global
  * `RequestInit` type, for the same lib.dom-vs-undici reason as {@link FetchLikeResponse} (this
  * time on `body`'s `FormData` member: DOM's and undici's `FormData` classes aren't mutually
- * assignable). `body` only ever needs to hold the encrypted payload Buffer - nothing here ever
+ * assignable). `body` only ever needs to hold the encrypted payload bytes - nothing here ever
  * constructs a FormData, Blob, or ReadableStream body.
  */
 export type FetchLikeInit = {
     method?: string;
     headers?: Record<string, string>;
-    body?: Buffer | Uint8Array | string | null;
+    body?: BinaryBody | string | null;
+    redirect?: 'follow' | 'error' | 'manual';
 };
 
 /**
@@ -52,11 +59,7 @@ export type FetchLikeInit = {
  * A plain `FetchLikeInit` (not the global `RequestInit`) for the same reason, and to keep
  * `generateRequest()`'s own return type consistent with what gets passed to it - see
  * {@link FetchLikeInit}. `generateRequest()`'s returned `init` is usable as a real `RequestInit`
- * unchanged (its fields are a subset). The other direction - a value typed `typeof fetch` isn't
- * structurally assignable to `FetchLike`, purely a TS/Node generic-`Uint8Array` version quirk on
- * `body`, not a real runtime mismatch - is why `WebPush` adapts the global fetch through one
- * small wrapper internally (see `defaultFetch` in webpush.ts) rather than relying on that
- * assignability here.
+ * unchanged (its fields are a subset), and the global `fetch` is assignable to `FetchLike`.
  */
 export type FetchLike = (input: string | URL, init?: FetchLikeInit) => Promise<FetchLikeResponse>;
 
@@ -85,9 +88,10 @@ export type GenerateRequestOptions = {
     gcmAPIKey?: string | null;
     vapidDetails?: WebPushConfig['vapid'] | null;
 
+    /** Non-negative integer, in seconds. */
     TTL?: number;
-    contentEncoding?: SupportedContentEncoding;
-    urgency?: SupportedUrgency;
+    contentEncoding?: SupportedContentEncoding | `${SupportedContentEncoding}`;
+    urgency?: SupportedUrgency | `${SupportedUrgency}`;
     topic?: string;
 
     /**
@@ -99,15 +103,23 @@ export type GenerateRequestOptions = {
 
     /**
      * RFC8188 record size (`rs`) in octets (ciphertext record size).
-     * Must be >= 18.
+     * Must be between 18 and 2^32 - 1. For a single record it must also exceed
+     * payload + `finalRecordPadding` + 17 octets (RFC8291 section 4).
      */
     rs?: number;
 
     /**
      * Optional number of 0x00 bytes inserted *after* the padding delimiter in the final record.
-     * Usually 0 for Web Push.
+     * Usually 0 for Web Push. The padded record must still fit in `rs`.
      */
     finalRecordPadding?: number;
+
+    /**
+     * Largest encrypted body to allow, in octets. Defaults to 4096, the most every push service has
+     * to accept; that leaves 3993 octets for payload plus padding. Raise it (together with `rs`)
+     * only for a push service known to accept more.
+     */
+    maxBodySize?: number;
 };
 
 export type WebPushRequestDetails = {
