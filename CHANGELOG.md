@@ -1,3 +1,25 @@
+# [2.0.0](https://github.com/AlexanderSlaa/node-webpush/compare/v1.2.1...v2.0.0) (2026-12-24)
+
+
+### Bug Fixes
+
+* **webpush:** enforce RFC 8030/8188/8291/8292 requirements ([edb1934](https://github.com/AlexanderSlaa/node-webpush/commit/edb1934a25fa9d1ae59776d60aa6925abf29cf61))
+
+
+### BREAKING CHANGES
+
+* **webpush:** input that was previously accepted now throws or behaves differently:
+- subscription endpoints must use https:, except on localhost, 127.0.0.1 and [::1]
+- TTL must be a non-negative integer
+- encrypted bodies over 4096 bytes (3993 bytes of payload plus padding) throw unless maxBodySize is raised
+- rs must fit in 32 bits and exceed payload + padding + 17; padding must fit in the record
+- VAPID public and private keys must form a pair, and expirations must be in the future
+- subscription keys must be valid base64, and auth must be exactly 16 bytes
+- a Topic passed as a custom header is validated
+- redirects are no longer followed; a 3xx response counts as unsuccessful
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
 ## [1.2.1](https://github.com/AlexanderSlaa/node-webpush/compare/v1.2.0...v1.2.1) (2026-08-23)
 
 

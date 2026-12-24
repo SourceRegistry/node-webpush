@@ -1,6 +1,6 @@
 {
   "name": "node-webpush",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "description": "A dependency-free Web Push implementation for Node.js",
   "main": "./dist/index.es.js",
   "module": "./dist/index.es.js",
